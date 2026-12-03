@@ -16,6 +16,7 @@ body{background:#2a2a2a;color:#222;font-family:Pretendard,-apple-system,"Apple S
 .sheet>.verse{text-align:center;font-size:calc(11.3 * var(--u));line-height:calc(15.5 * var(--u));letter-spacing:-.02em}
 .sheet>.tag{background:#e9e9e9;font-weight:800;font-size:calc(13.5 * var(--u));line-height:1.25;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .sheet>.t{display:flex;align-items:center}
+.sheet>.t[style*="--w:12;"]{justify-content:flex-end;padding-right:calc(1 * var(--u))}
 .sheet small{display:block;font-size:calc(8 * var(--u));font-weight:600;line-height:1.2;color:#666;letter-spacing:-.01em}
 .sheet>.t.en{flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.15}
 .sheet>.t.unit-t{justify-content:center;font-size:calc(12 * var(--u))}
@@ -44,6 +45,7 @@ select.line:disabled{opacity:1;color:#999}
 .btn{width:100%;border:1px solid #111;background:#111;color:#fff;font:700 15px inherit;font-family:inherit;padding:14px;cursor:pointer;margin-top:12px}
 .btn.sub{background:#fff;color:#111;font-size:13px;padding:12px 4px}
 .btn:disabled{opacity:.5;cursor:default}
+.two .btn{font-size:clamp(11.5px,3.5vw,13px);white-space:nowrap}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .btn{margin-top:8px}
 #msg{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(440px,calc(100% - 32px));padding:14px 16px;font-size:14px;font-weight:600;line-height:1.5;background:#14532d;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:30;cursor:pointer}
 #msg.err{background:#9f1239}
@@ -98,7 +100,7 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
 <div class="panel">
   <button class="btn" id="submitBtn">태신자 카드 교회 제출하기</button>
   <div class="two">
-    <button type="button" class="btn sub" id="imageBtn">기도 보관용 이미지 저장</button>
+    <button type="button" class="btn sub" id="imageBtn">기도용 보관 이미지 저장</button>
     <button type="button" class="btn sub" id="lookupBtn">내 등록 조회</button>
   </div>
   <button type="button" class="btn sub" id="resetBtn">새 카드 작성 (태신자 비우기)</button>
@@ -126,7 +128,7 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
 <script>
 (function () {
   // 구글 스프레드시트(Apps Script) 웹 앱 URL
-  const URL_GAS = 'https://script.google.com/macros/s/AKfycbxnXeEwMY8omNp8Y3pUCknjzxZL_EQWRhR5byKKt-oSDIArBuF85qOzwRKdXAXHsPbErQ/exec';
+  const URL_GAS = 'https://script.google.com/macros/s/AKfycbzZolNgs64OnDDN8jDOhz6oUtp5AXn3CBoGTmuaGXNoO-adpAxkE-Qqc84k0RKrxC-TvA/exec';
 
   const nums = n => Array.from({ length: n }, (_, i) => (i + 1) + '교구');
   const church = ['유아부', '영아부', '유치부', '초등1,2,3부', '초등4,5,6부', '중등1부', '중등2부', '중등3부', '고등1부', '고등2부', '고등3부'];
@@ -242,7 +244,7 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
     try {
       await api({ action: 'submitCard', records: pending.map(p => Object.assign({}, writer, p)) });
       pending.forEach(p => p.sent = true);
-      message(`${pending.length}명의 태신자가 제출되었습니다. 기도 보관용 이미지를 저장해 두세요.`);
+      message(`${pending.length}명의 태신자가 제출되었습니다. 기도용 보관 이미지를 저장해 두세요.`);
     } catch (err) {
       message(errorText(err), true);
     } finally {
@@ -255,48 +257,58 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
     people.fill(null); slots.forEach(el => el.value = ''); lockSent(); fitFields();
   };
 
-  // 기도 보관용 이미지: 카드 모양 그대로 그려서 PNG 저장
+  // 기도용 보관 이미지: 화면에 보이는 카드의 위치를 그대로 읽어 그려서 PNG 저장
+  function drawCard() {
+    fitFields();
+    const hero = document.querySelector('.hero'), sheet = document.querySelector('.sheet');
+    const base = sheet.getBoundingClientRect(), W = 429, k = W / base.width;
+    const top = W * hero.naturalHeight / hero.naturalWidth, H = top + base.height * k;
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = W * 3; c.height = Math.round(H * 3); x.scale(3, 3);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    x.drawImage(hero, 0, 0, W, top);
+    x.textBaseline = 'middle';
+    const box = r => ({ x: (r.left - base.left) * k, y: top + (r.top - base.top) * k, w: r.width * k, h: r.height * k });
+    const setFont = s => x.font = `${s.fontWeight} ${parseFloat(s.fontSize) * k}px ${s.fontFamily}`;
+    const bar = (b, y) => { x.fillStyle = '#aaa'; x.fillRect(b.x, y - 1, b.w, 1); };
+    const write = (text, px, py, align, max, color) => { x.textAlign = align; x.fillStyle = color || '#222'; x.fillText(text, px, py, max); };
+
+    sheet.querySelectorAll(':scope > [style]').forEach(el => {
+      const b = box(el.getBoundingClientRect()), s = getComputedStyle(el);
+      if (el.classList.contains('rule')) return bar(b, b.y + b.h);
+      if (el.matches('.line')) {
+        if (!el.classList.contains('bare')) bar(b, b.y + b.h);
+        const text = el.tagName === 'SELECT' ? (el.value ? el.selectedOptions[0].text : '') : el.value.trim();
+        if (!text) return;
+        const center = el.tagName === 'SELECT' || el.classList.contains('bare');
+        const pad = parseFloat(s.paddingLeft) * k;
+        setFont(s);
+        return write(text, center ? b.x + b.w / 2 : b.x + pad, b.y + b.h / 2, center ? 'center' : 'left', b.w - (center ? 2 : pad + 2));
+      }
+      if (el.classList.contains('tag')) { x.fillStyle = s.backgroundColor; x.fillRect(b.x, b.y, b.w, b.h); }
+      // 제목·라벨·말씀은 글자 조각마다 화면의 위치에 맞춰 그림
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim()) continue;
+        const range = document.createRange(); range.selectNodeContents(node);
+        const r = box(range.getBoundingClientRect()), parent = node.parentElement, ps = getComputedStyle(parent);
+        setFont(ps);
+        write(node.textContent, r.x + r.w / 2, r.y + r.h / 2, 'center', r.w, ps.color);
+        if (parent.classList.contains('on')) { x.fillStyle = '#222'; x.fillRect(r.x, r.y + r.h, r.w, 1); }
+      }
+    });
+    return c;
+  }
   $('imageBtn').onclick = async () => {
-    const filled = people.map((p, i) => p && Object.assign({ no: i + 1 }, p)).filter(Boolean);
-    if (!filled.length) return message('태신자를 먼저 입력해 주세요.', true);
+    if (!people.some(Boolean)) return message('태신자를 먼저 입력해 주세요.', true);
     try {
       await document.fonts.ready;
-      const hero = document.querySelector('.hero');
-      await hero.decode();
-      const W = 429, c = document.createElement('canvas'), x = c.getContext('2d');
-      const font = (size, weight) => x.font = `${weight || 400} ${size}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
-      const H = 640;
-      c.width = W * 3; c.height = H * 3; x.scale(3, 3);
-      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-      x.drawImage(hero, 0, 0, W, 315);
-      const text = (t, px, py, size, weight, align, max) => { font(size, weight); x.textAlign = align || 'left'; x.fillStyle = '#222'; x.fillText(t, px, py, max); };
-      const rule = (a, b, y) => { x.fillStyle = '#bbb'; x.fillRect(a, y, b - a, 1); };
-      const tag = (t, en, y) => { x.fillStyle = '#e9e9e9'; x.fillRect(22, y, 76, 32); text(t, 60, y + 15, 13, 800, 'center'); text(en, 60, y + 27, 9, 600, 'center', 72); };
-      text('그러므로 너희는 가서 모든 민족을 제자로 삼아 아버지와 아들과 성령의 이름으로', W / 2, 337, 11, 400, 'center', W - 20);
-      text('침례를 베풀고 내가 너희에게 분부한 모든 것을 가르쳐 지키게 하라... [마28:19-20]', W / 2, 353, 11, 400, 'center', W - 20);
-      const [c1, c2] = $('group').value.split('|');
-      tag('인도자', '(Inviter)', 378.5);
-      text('이름', 106, 394, 12); text('(Name)', 106, 405, 8.5, 600); rule(140, 268, 408); text($('name').value, 146, 399, 13, 700, 'left', 118);
-      text('소속', 106, 423, 12); text('(Parish)', 106, 434, 8.5, 600); rule(140, 268, 439); text(c2 || '', 144, 428, 13, 700, 'left', 120);
-      text('(대교구 / 지성전 / 준교구)', 406, 427, 10.5, 400, 'right', 134);
-      rule(140, 406, 469);
-      const leaf = $('leaf').value, num = leaf.match(/^(\d+)교구$/);
-      const wide = c1 === '준교구' || (!!leaf && !num);
-      text(wide ? leaf : num ? num[1] : '', wide ? 196 : 172, 458, 12, 700, 'center', wide ? 108 : 60); text('교구', wide ? 263 : 221, 458, 11, 400, 'center');
-      text($('area').value, wide ? 288 : 263, 458, 12, 700, 'center', wide ? 26 : 50); text('지역', wide ? 314 : 306, 458, 11, 400, 'center');
-      text($('cell').value, wide ? 354 : 349, 458, 12, 700, 'center', 46); text('구역', 393, 458, 11, 400, 'center');
-      tag('태신자', '(Pre-believer)', 480);
-      // 원본 카드처럼 왼쪽 1~3, 오른쪽 4~6
-      for (let i = 0; i < 6; i++) {
-        const left = i < 3 ? 108 : 262, y = 507 + (i % 3) * 49, mid = y - 7;
-        text(`${i + 1}.`, left, mid, 11); rule(left + 12, left + 142, y + 3);
-        if (people[i]) text(people[i].visitorName, left + 18, mid, 12, 700, 'left', 120);
-      }
+      await document.querySelector('.hero').decode();
       const a = document.createElement('a');
-      a.href = c.toDataURL('image/png');
+      a.href = drawCard().toDataURL('image/png');
       a.download = `PRAY_FOR_US_${$('name').value.trim() || '기도카드'}.png`;
       document.body.appendChild(a); a.click(); a.remove();
-      message('기도 보관용 이미지를 저장했습니다.');
+      message('기도용 보관 이미지를 저장했습니다.');
     } catch (err) {
       console.error(err);
       message('이미지를 저장하지 못했습니다. 화면 캡처를 이용해 주세요.', true);
